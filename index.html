@@ -2149,6 +2149,85 @@
         Toast.show(`已篩選「${companyName || taxId}」帳單明細`, 'info');
       },
 
+      async openNotifyReviewerModal(rowId) {
+        const item = StateStore.state.taxProgress.find(p => Number(p._rowId) === Number(rowId));
+        if (!item) {
+          Toast.show('找不到該列稅務進度資料', 'error');
+          return;
+        }
+        const sheetName = item._sheetName || StateStore.state.taxSheetName || '營業稅進度表';
+        const companyName = item['公司名稱'] || item['客戶名稱'] || '未具名企業';
+        Toast.show('正在讀取內部覆核同仁名單...', 'info');
+        let revCfg = { bossIds: [], adminSecIds: [], scheduleSecIds: [], customReviewers: [] };
+        try {
+          revCfg = await fetchGasApi('getReviewersConfig', {});
+        } catch (e) {
+          Toast.show('讀取內部覆核名單失敗: ' + e.toString(), 'error');
+          return;
+        }
+
+        const options = [];
+        (revCfg.bossIds || []).forEach((id, i) => options.push({ label: `老闆${revCfg.bossIds.length > 1 ? ' ' + (i + 1) : ''}`, name: '老闆', lineId: id }));
+        (revCfg.adminSecIds || []).forEach((id, i) => options.push({ label: `行政秘書${revCfg.adminSecIds.length > 1 ? ' ' + (i + 1) : ''}`, name: '行政秘書', lineId: id }));
+        (revCfg.scheduleSecIds || []).forEach((id, i) => options.push({ label: `排程秘書${revCfg.scheduleSecIds.length > 1 ? ' ' + (i + 1) : ''}`, name: '排程秘書', lineId: id }));
+        (revCfg.customReviewers || []).forEach(r => {
+          if (r && r.lineId) options.push({ label: `${r.name || '同仁'}${r.role ? '（' + r.role + '）' : ''}`, name: r.name || '覆核同仁', lineId: r.lineId });
+        });
+
+        if (options.length === 0) {
+          Toast.show('尚未於「角色設定」設定任何內部同仁 LINE ID', 'error');
+          return;
+        }
+
+        const optHtml = options.map(o => `<option value="${o.lineId}" data-name="${o.name}">${o.label}</option>`).join('');
+        ModalManager.open(`
+          <div class="mb-4">
+            <h2 class="text-h2 text-gray-900">通知覆核</h2>
+            <p class="text-xs text-gray-500 mt-1">案件：<strong class="text-black">${companyName}</strong>（${sheetName}）</p>
+          </div>
+          <form onsubmit="event.preventDefault(); TaxProgressManager.submitNotifyReviewer(${rowId});" class="space-y-4">
+            <div class="flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-gray-700">對象</label>
+              <select id="notify-reviewer-select" class="w-full h-10 px-3 bg-white border border-gray-200 rounded-lg text-sm focus:border-black focus:outline-none">
+                ${optHtml}
+              </select>
+            </div>
+            <div class="pt-2 flex gap-3">
+              <button type="button" onclick="ModalManager.close()" class="btn-standard flex-1 h-11" title="取消關閉" aria-label="取消關閉">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+              <button type="submit" class="btn-primary flex-1 h-11" title="發送覆核提醒" aria-label="發送覆核提醒">
+                <i data-lucide="send" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </form>
+        `);
+      },
+
+      async submitNotifyReviewer(rowId) {
+        const item = StateStore.state.taxProgress.find(p => Number(p._rowId) === Number(rowId));
+        const sel = document.getElementById('notify-reviewer-select');
+        if (!item || !sel) return;
+
+        const targetLineId = sel.value;
+        const targetName = sel.options[sel.selectedIndex]?.getAttribute('data-name') || '覆核同仁';
+        const sheetName = item._sheetName || StateStore.state.taxSheetName || '營業稅進度表';
+        ModalManager.close();
+        Toast.show(`正在私訊通知「${targetName}」進行覆核...`, 'info');
+        try {
+          const res = await fetchGasApi('sendSingleReviewerNotification', {
+            sheetName: sheetName,
+            rowId: rowId,
+            rowData: item,
+            targetLineId: targetLineId,
+            targetName: targetName
+          });
+          Toast.show(res.message || `已通知「${targetName}」`, 'success');
+        } catch (err) {
+          Toast.show('發送覆核通知失敗: ' + err.toString(), 'error');
+        }
+      },
+
       openNewPeriodModal() {
         const now = new Date();
         const rocYear = String(now.getFullYear() - 1911);
@@ -2457,6 +2536,9 @@
               <div class="inline-flex items-center justify-center gap-1">
                 <button onclick="TaxProgressManager.openEditModal(${rowId})" class="p-1.5 text-blue-600 hover:bg-blue-100 rounded transition-colors" title="編輯儲存格資料" aria-label="編輯儲存格資料">
                   <i data-lucide="edit-3" class="w-4 h-4"></i>
+                </button>
+                <button onclick="TaxProgressManager.openNotifyReviewerModal(${rowId})" class="p-1.5 text-purple-600 hover:bg-purple-100 rounded transition-colors" title="通知指定內部同仁覆核" aria-label="通知指定內部同仁覆核">
+                  <i data-lucide="bell" class="w-4 h-4"></i>
                 </button>
                 ${isVatSheet ? `
                   <button onclick="TaxProgressManager.jumpToSample5Quote(${rowId})" class="p-1.5 text-amber-600 hover:bg-amber-100 rounded transition-colors" title="開立樣本5-營業稅請款單" aria-label="開立樣本5-營業稅請款單">
