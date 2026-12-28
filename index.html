@@ -481,6 +481,7 @@
       
       <div class="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4" id="tax-category-pills">
         <button class="pill-tab active" onclick="TaxProgressFilter.setCategory('營業稅 (雙月)')">營業稅 (雙月)</button>
+        <button class="pill-tab" onclick="TaxProgressFilter.setCategory('入帳進度')">入帳進度</button>
         <button class="pill-tab" onclick="TaxProgressFilter.setCategory('各類扣繳 (年)')">各類扣繳 (年)</button>
         <button class="pill-tab" onclick="TaxProgressFilter.setCategory('暫繳申報')">暫繳申報</button>
         <button class="pill-tab" onclick="TaxProgressFilter.setCategory('營所稅結算')">營所稅結算</button>
@@ -543,6 +544,8 @@
             <span class="month-chip active shrink-0" data-status-key="全部" onclick="TaxProgressFilter.setStatus('全部')">總進度家數</span>
             <span class="month-chip shrink-0" data-status-key="初核" onclick="TaxProgressFilter.setStatus('初核')">初核</span>
             <span class="month-chip shrink-0" data-status-key="覆核" onclick="TaxProgressFilter.setStatus('覆核')">覆核</span>
+            <span class="month-chip shrink-0" data-status-key="會計師檢核" onclick="TaxProgressFilter.setStatus('會計師檢核')">會計師檢核</span>
+            <span class="month-chip shrink-0" data-status-key="檢查申報資料" onclick="TaxProgressFilter.setStatus('檢查申報資料')">檢查申報資料</span>
             <span class="month-chip shrink-0" data-status-key="未進行" onclick="TaxProgressFilter.setStatus('未進行')">未進行</span>
             <span class="month-chip shrink-0" data-status-key="尚未匯款" onclick="TaxProgressFilter.setStatus('尚未匯款')">尚未匯款</span>
             <span class="month-chip shrink-0" data-status-key="已完成匯款" onclick="TaxProgressFilter.setStatus('已完成匯款')">已完成匯款</span>
@@ -1241,7 +1244,7 @@
         }
 
         
-        if (this.state.taxCategory === '營業稅 (雙月)' && this.state.taxPeriod && this.state.taxPeriod !== '全部') {
+        if ((this.state.taxCategory === '營業稅 (雙月)' || this.state.taxCategory === '入帳進度') && this.state.taxPeriod && this.state.taxPeriod !== '全部') {
           const normPeriod = (s) => String(s || '').replace(/\b0(\d)/g, '$1').replace(/\s+/g, '');
           const targetP = normPeriod(this.state.taxPeriod);
           list = list.filter(item => {
@@ -1635,7 +1638,7 @@
         ModalManager.open(html);
       },
 
-      // 提交 A~AJ 欄位更新至試算表
+      
       submitEdit(rowId) {
         const client = StateStore.state.clients.find(c => Number(c._rowId) === Number(rowId));
         if (!client) return;
@@ -1716,7 +1719,7 @@
         return;
       }
 
-      // 提取動態表頭（完整載入工作表全部有效欄位，排除代表顏色區分與意義）
+      
       const EXCLUDED_FIELDS = ['代表顏色區分', '意義'];
       let headers = StateStore.state.clientHeaders;
       if (!headers || headers.length === 0) {
@@ -1791,7 +1794,7 @@
       lucide.createIcons({ root: tbody });
     }
 
-    // ==========================================
+    
     
     
     const TaxProgressFilter = {
@@ -1806,7 +1809,7 @@
 
         const periodContainer = document.getElementById('tax-period-container');
         if (periodContainer) {
-          periodContainer.style.display = (cat === '營業稅 (雙月)') ? 'flex' : 'none';
+          periodContainer.style.display = (cat === '營業稅 (雙月)' || cat === '入帳進度') ? 'flex' : 'none';
         }
 
         const isSpecialTab = ['暫繳申報', '盈餘分配', '22-1條申報'].includes(cat);
@@ -1943,6 +1946,8 @@
 
         const hasReCheck = hasAny(['覆核', '申報書覆核', '已產繳款單']);
         const hasFirstCheck = !hasReCheck && hasAny(['初核', '申報書初核']);
+        const hasCpaCheck = hasAny(['會計師檢核']);
+        const hasFilingCheck = hasAny(['檢查申報資料']);
 
         const hasRemitted = hasAny(['匯款日期']);
         const hasUnremitted = !hasRemitted && hasAny(['通知匯款', '通知請款', '通知匯款日期']);
@@ -1966,6 +1971,8 @@
           stageStatus,
           hasFirstCheck: stageStatus === '初核',
           hasReCheck: stageStatus === '覆核',
+          hasCpaCheck,
+          hasFilingCheck,
           isNotStarted: stageStatus === '未進行',
           hasUnremitted,
           hasRemitted,
@@ -1987,6 +1994,8 @@
         switch (filterKey) {
           case '初核': return m.hasFirstCheck;
           case '覆核': return m.hasReCheck;
+          case '會計師檢核': return m.hasCpaCheck;
+          case '檢查申報資料': return m.hasFilingCheck;
           case '未進行': return m.isNotStarted;
           case '尚未匯款': return m.hasUnremitted;
           case '已完成匯款': return m.hasRemitted;
@@ -2149,8 +2158,9 @@
         const currentSheet = StateStore.state.taxSheetName || 'all';
 
         const scopeItems = [
-          { value: 'all', label: '全部六大稅務進度表同步更新' },
+          { value: 'all', label: '全部七大稅務進度表同步更新' },
           { value: '營業稅進度表', label: '營業稅進度表（雙月）' },
+          { value: '入帳進度表', label: '入帳進度表（雙月）' },
           { value: '扣繳進度表', label: '各類扣繳進度表（年）' },
           { value: '暫繳進度表', label: '暫繳申報進度表' },
           { value: '營所稅進度表', label: '營所稅結算進度表' },
@@ -2363,7 +2373,7 @@
         estSelect.innerHTML = eOpts;
       }
 
-      // 3. 更新指定企業候選選單
+      
       const clientSelect = document.getElementById('tax-client-filter');
       if (clientSelect) {
         const currentVal = StateStore.state.taxClientFilter;
@@ -2505,6 +2515,8 @@
       const total = items.length;
       let firstCheckCount = 0;
       let reCheckCount = 0;
+      let cpaCheckCount = 0;
+      let filingCheckCount = 0;
       let notStartedCount = 0;
       let unremittedCount = 0;
       let remittedCount = 0;
@@ -2516,6 +2528,8 @@
         const m = TaxProgressManager.evaluateRowMetrics(i);
         if (m.hasFirstCheck) firstCheckCount++;
         if (m.hasReCheck) reCheckCount++;
+        if (m.hasCpaCheck) cpaCheckCount++;
+        if (m.hasFilingCheck) filingCheckCount++;
         if (m.isNotStarted) notStartedCount++;
         if (m.hasUnremitted) unremittedCount++;
         if (m.hasRemitted) remittedCount++;
@@ -2531,6 +2545,8 @@
         { key: '全部', label: '總進度家數', value: total, dot: 'bg-gray-900', border: 'border-gray-200', text: 'text-gray-900' },
         { key: '初核', label: '初核', value: firstCheckCount, dot: 'bg-amber-500', border: 'border-amber-200 bg-amber-50/30', text: 'text-amber-800' },
         { key: '覆核', label: '覆核', value: reCheckCount, dot: 'bg-emerald-500', border: 'border-emerald-200 bg-emerald-50/30', text: 'text-emerald-800' },
+        { key: '會計師檢核', label: '會計師檢核', value: cpaCheckCount, dot: 'bg-cyan-500', border: 'border-cyan-200 bg-cyan-50/30', text: 'text-cyan-800' },
+        { key: '檢查申報資料', label: '檢查申報資料', value: filingCheckCount, dot: 'bg-violet-500', border: 'border-violet-200 bg-violet-50/30', text: 'text-violet-800' },
         { key: '未進行', label: '未進行', value: notStartedCount, dot: 'bg-gray-400', border: 'border-gray-200', text: 'text-gray-700' },
         { key: '尚未匯款', label: '尚未匯款', value: unremittedCount, dot: 'bg-rose-500', border: 'border-rose-200 bg-rose-50/30', text: 'text-rose-800' },
         { key: '已完成匯款', label: '已完成匯款', value: remittedCount, dot: 'bg-teal-500', border: 'border-teal-200 bg-teal-50/30', text: 'text-teal-800' },
@@ -2557,7 +2573,7 @@
       }).join('');
     }
 
-    // ==========================================
+    
     
     
     const TemplateManager = {
@@ -3387,9 +3403,9 @@
       }
     };
 
-    // ==========================================
-    // Excel (.xlsx) 專業匯出引擎 (客戶檔案 / 六大稅務進度 / 收帳總覽)
-    // ==========================================
+    
+    
+    
     const ExcelExporter = {
       getDateStamp() {
         const d = new Date();
@@ -3435,7 +3451,7 @@
         return true;
       },
 
-      // 1. 匯出客戶檔案 (.xlsx)
+      
       exportClients() {
         if (!this.ensureLibReady()) return;
         const rows = StateStore.getFilteredClients();
@@ -3466,7 +3482,7 @@
         Toast.show(`已匯出 ${rows.length} 筆客戶檔案 Excel`, 'success');
       },
 
-      // 2. 匯出六大稅務進度表 (isAllSixSheets = false 匯出當前篩選單表；true 一次打包全部六大工作表分頁)
+      
       exportTaxProgress(isAllSixSheets = false) {
         if (!this.ensureLibReady()) return;
         const wb = XLSX.utils.book_new();
@@ -3499,8 +3515,8 @@
           return;
         }
 
-        // 打包六大稅務進度表為同一個 Excel 檔案的 6 個工作表
-        const categories = ['營業稅 (雙月)', '各類扣繳 (年)', '暫繳申報', '營所稅結算', '盈餘分配', '22-1條申報'];
+        
+        const categories = ['營業稅 (雙月)', '入帳進度', '各類扣繳 (年)', '暫繳申報', '營所稅結算', '盈餘分配', '22-1條申報'];
         const cache = StateStore.state.taxSheetsCache || {};
         let totalExported = 0;
 
@@ -3527,7 +3543,7 @@
         Toast.show(`已打包六大稅務進度表（共 ${totalExported} 筆）`, 'success');
       },
 
-      // 3. 匯出收帳總覽 (.xlsx)
+      
       exportBilling() {
         if (!this.ensureLibReady()) return;
         const rows = StateStore.getFilteredBills();
@@ -3563,9 +3579,9 @@
       }
     };
 
-    // ==========================================
-    // 分頁 3 控制：收帳總覽全欄位對照載入與編輯 (BillingManager)
-    // ==========================================
+    
+    
+    
     const FilterActions = {
       setMonth(m) {
         StateStore.updateFilters({ activeMonth: m });
@@ -3861,7 +3877,7 @@
       const tbody = document.getElementById('billing-table-body');
       if (!thead || !tbody) return;
 
-      // 1. 更新月份 Chips
+      
       if (monthContainer) {
         const months = Array.from(new Set(allBills.map(b => StateStore.normalizeBillMonth(b['請款單發送日期'] || b['年度月份'])).filter(Boolean))).sort().reverse();
         const curM = StateStore.state.activeMonth || '全部';
@@ -3869,7 +3885,7 @@
           months.map(m => `<span class="month-chip ${curM === m ? 'active' : ''} shrink-0" onclick="FilterActions.setMonth('${m}')">${m}</span>`).join('');
       }
 
-      // 2. 更新財務統計儀表板
+      
       if (summaryEl) {
         let totalAmt = 0, paidAmt = 0, unpaidAmt = 0, unpaidCount = 0;
         items.forEach(b => {
@@ -3967,31 +3983,31 @@
       lucide.createIcons({ root: tbody });
     }
 
-    // ==========================================
-    // DOM 載入與初始化
-    // ==========================================
+    
+    
+    
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
       StateStore.init();
       APIQueueManager.init(); 
       ViewSwitcher.init();
 
-      // 事件監聽與畫面連動
+      
       EventHub.on('STATE_CLIENTS_CHANGED', () => renderClientList(StateStore.state.clients));
       EventHub.on('STATE_PROGRESS_CHANGED', () => renderTaxProgressList());
       EventHub.on('STATE_BILLS_CHANGED', () => renderBillingList(StateStore.getFilteredBills()));
       EventHub.on('STATE_TEMPLATES_CHANGED', () => renderTemplatesList(StateStore.state.templates));
       EventHub.on('STATE_OFFICE_SETTINGS_CHANGED', () => OfficeSettingsManager.render());
 
-      // 帳單搜尋監聽
+      
       const searchInput = document.getElementById('search-input');
       if (searchInput) {
         searchInput.addEventListener('input', (e) => FilterActions.setSearchKeyword(e.target.value));
       }
 
-      // 資料非同步載入
+      
       async function initData() {
-        // 若已有本地快取，開頁瞬間立即渲染 4 大分頁，不等後端回應
+        
         if (StateStore.state.clients.length > 0 || Object.keys(StateStore.state.taxSheetsCache).length > 0) {
           renderClientList(StateStore.state.clients);
           renderTaxProgressList();
