@@ -2018,19 +2018,42 @@
         const rawHeaders = StateStore.state.taxHeaders || Object.keys(item).filter(k => !k.startsWith('_'));
         const headers = rawHeaders.filter(h => h && !EXCLUDED_FIELDS.includes(h));
 
+        const staffList = TaxProgressManager.getCheckStaffList();
+        const staffOptsHtml = `<option value="">選擇人員</option>` +
+          staffList.map(n => `<option value="${n}">${n}</option>`).join('') +
+          `<option value="__ADD_NEW__">+ 新增姓名</option>`;
+
         let formHtml = '';
         headers.forEach(h => {
           const val = item[h] !== undefined && item[h] !== null ? item[h] : '';
           const isKey = (h === '公司統編' || h === '客戶統編' || h === '序號');
-          formHtml += `
-            <div class="flex flex-col gap-1">
-              <label class="text-[11px] font-semibold text-gray-700 flex items-center justify-between">
-                <span>${h}</span>
-                ${isKey ? '<span class="text-[10px] text-gray-400 font-normal">鎖定</span>' : ''}
-              </label>
-              <input type="text" data-tax-field="${h}" value="${String(val).replace(/"/g, '"')}" class="h-8 px-2.5 bg-white border border-gray-200 rounded-md text-xs focus:border-black focus:outline-none transition-colors" ${isKey ? 'readonly' : ''}>
-            </div>
-          `;
+          const isCheckField = /初核|覆核|會計師檢核|檢查申報/.test(h);
+          if (isCheckField) {
+            formHtml += `
+              <div class="flex flex-col gap-1 sm:col-span-2">
+                <label class="text-[11px] font-semibold text-gray-700 flex items-center justify-between">
+                  <span>${h}</span>
+                  <span class="text-[10px] text-gray-400 font-normal">選姓名後可自行改日期（例：雯郁12/29）</span>
+                </label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <select onchange="TaxProgressManager.applyCheckStaff(this)" data-target-field="${h}" class="check-staff-select h-8 px-2 bg-white border border-gray-200 rounded-md text-xs focus:border-black focus:outline-none sm:w-36 shrink-0">
+                    ${staffOptsHtml}
+                  </select>
+                  <input type="text" data-tax-field="${h}" value="${String(val).replace(/"/g, '"')}" placeholder="請選擇人員並輸入日期（例：雯郁12/29）" class="h-8 px-2.5 flex-1 bg-white border border-gray-200 rounded-md text-xs focus:border-black focus:outline-none transition-colors">
+                </div>
+              </div>
+            `;
+          } else {
+            formHtml += `
+              <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold text-gray-700 flex items-center justify-between">
+                  <span>${h}</span>
+                  ${isKey ? '<span class="text-[10px] text-gray-400 font-normal">鎖定</span>' : ''}
+                </label>
+                <input type="text" data-tax-field="${h}" value="${String(val).replace(/"/g, '"')}" class="h-8 px-2.5 bg-white border border-gray-200 rounded-md text-xs focus:border-black focus:outline-none transition-colors" ${isKey ? 'readonly' : ''}>
+              </div>
+            `;
+          }
         });
 
         const sheetName = item._sheetName || '進度表';
@@ -2149,6 +2172,91 @@
         Toast.show(`已篩選「${companyName || taxId}」帳單明細`, 'info');
       },
 
+      getCheckStaffList() {
+        const set = new Set();
+        try {
+          const saved = JSON.parse(localStorage.getItem('app_check_staff_names') || '[]');
+          if (Array.isArray(saved)) saved.forEach(n => { const s = String(n || '').trim(); if (s) set.add(s); });
+        } catch (e) {}
+        (StateStore.state.officeSettings || []).forEach(o => {
+          const n = String(o['負責人員姓名'] || '').trim();
+          if (n) set.add(n);
+        });
+        (StateStore.state.taxProgress || []).forEach(r => {
+          const n = String(r['負責人員'] || '').trim();
+          if (n && n !== 'NA') set.add(n);
+        });
+        return Array.from(set).sort();
+      },
+
+      applyCheckStaff(selectEl) {
+        const val = selectEl.value;
+        const field = selectEl.getAttribute('data-target-field');
+        const input = selectEl.closest('form')?.querySelector(`input[data-tax-field="${field}"]`);
+        if (!val || !input) return;
+
+        let chosenName = val;
+        if (val === '__ADD_NEW__') {
+          const newName = window.prompt('請輸入要新增的人員姓名：');
+          if (!newName || !newName.trim()) {
+            selectEl.value = '';
+            return;
+          }
+          chosenName = newName.trim();
+          try {
+            const saved = JSON.parse(localStorage.getItem('app_check_staff_names') || '[]');
+            const list = Array.isArray(saved) ? saved : [];
+            if (!list.includes(chosenName)) {
+              list.push(chosenName);
+              localStorage.setItem('app_check_staff_names', JSON.stringify(list));
+            }
+          } catch (e) {}
+          document.querySelectorAll('#modal-content .check-staff-select').forEach(sel => {
+            if (!Array.from(sel.options).some(o => o.value === chosenName)) {
+              const opt = document.createElement('option');
+              opt.value = chosenName;
+              opt.textContent = chosenName;
+              sel.insertBefore(opt, sel.querySelector('option[value="__ADD_NEW__"]'));
+            }
+          });
+          selectEl.value = chosenName;
+        }
+
+        const now = new Date();
+        const todayStr = `${now.getMonth() + 1}/${now.getDate()}`;
+        const curText = input.value.trim();
+        const dateMatch = curText.match(/\d{1,2}\/\d{1,2}/);
+        input.value = chosenName + (dateMatch ? dateMatch[0] : todayStr);
+        input.focus();
+      },
+
+      buildDefaultReviewMessage(item, sheetName, targetName) {
+        const year = String(item['年度'] || item['年份'] || '').trim();
+        const period = String(item['期別'] || '').trim();
+        const yearPeriodText = period ? `${year}年 ${period}` : `${year}年`;
+        const company = String(item['公司名稱'] || item['客戶名稱'] || '').trim();
+        const taxId = String(item['公司統編'] || item['客戶統編'] || '').trim();
+        const staff = String(item['負責人員'] || '').trim();
+        const checkVal = String(item['初核'] || item['申報書初核'] || '已完成初核').trim();
+        return `【稅務申報｜待覆核提醒】\n\n` +
+          `進度表：${sheetName}\n` +
+          `期別／年度：${yearPeriodText}\n` +
+          `客戶名稱：${company}（統編：${taxId}）\n` +
+          `承辦同仁：${staff}\n` +
+          `初核填寫：${checkVal}\n\n` +
+          `以上案件已完成初核，請${targetName}協助於 1~3 日內完成覆核確認，謝謝！`;
+      },
+
+      onNotifyReviewerTargetChange(rowId) {
+        const item = StateStore.state.taxProgress.find(p => Number(p._rowId) === Number(rowId));
+        const sel = document.getElementById('notify-reviewer-select');
+        const ta = document.getElementById('notify-reviewer-msg');
+        if (!item || !sel || !ta) return;
+        const targetName = sel.options[sel.selectedIndex]?.getAttribute('data-name') || '覆核同仁';
+        const sheetName = item._sheetName || StateStore.state.taxSheetName || '營業稅進度表';
+        ta.value = this.buildDefaultReviewMessage(item, sheetName, targetName);
+      },
+
       async openNotifyReviewerModal(rowId) {
         const item = StateStore.state.taxProgress.find(p => Number(p._rowId) === Number(rowId));
         if (!item) {
@@ -2180,6 +2288,7 @@
         }
 
         const optHtml = options.map(o => `<option value="${o.lineId}" data-name="${o.name}">${o.label}</option>`).join('');
+        const defaultMsg = this.buildDefaultReviewMessage(item, sheetName, options[0].name);
         ModalManager.open(`
           <div class="mb-4">
             <h2 class="text-h2 text-gray-900">通知覆核</h2>
@@ -2188,16 +2297,22 @@
           <form onsubmit="event.preventDefault(); TaxProgressManager.submitNotifyReviewer(${rowId});" class="space-y-4">
             <div class="flex flex-col gap-1.5">
               <label class="text-xs font-semibold text-gray-700">對象</label>
-              <select id="notify-reviewer-select" class="w-full h-10 px-3 bg-white border border-gray-200 rounded-lg text-sm focus:border-black focus:outline-none">
+              <select id="notify-reviewer-select" onchange="TaxProgressManager.onNotifyReviewerTargetChange(${rowId})" class="w-full h-10 px-3 bg-white border border-gray-200 rounded-lg text-sm focus:border-black focus:outline-none">
                 ${optHtml}
               </select>
             </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-gray-700">內容</label>
+              <textarea id="notify-reviewer-msg" class="w-full h-40 p-2.5 bg-white border border-gray-200 rounded-lg text-xs font-mono focus:border-black focus:outline-none" placeholder="請輸入欲提醒覆核之完整訊息內容">${defaultMsg}</textarea>
+            </div>
             <div class="pt-2 flex gap-3">
-              <button type="button" onclick="ModalManager.close()" class="btn-standard flex-1 h-11" title="取消關閉" aria-label="取消關閉">
-                <i data-lucide="x" class="w-4 h-4"></i>
+              <button type="button" onclick="ModalManager.close()" class="btn-standard flex-1 h-11 flex items-center justify-center gap-1.5" title="取消" aria-label="取消">
+                <i data-lucide="x" class="w-4 h-4 shrink-0"></i>
+                <span>取消</span>
               </button>
-              <button type="submit" class="btn-primary flex-1 h-11" title="發送覆核提醒" aria-label="發送覆核提醒">
-                <i data-lucide="send" class="w-4 h-4"></i>
+              <button type="submit" class="btn-primary flex-1 h-11 flex items-center justify-center gap-1.5" title="發送" aria-label="發送">
+                <i data-lucide="check" class="w-4 h-4 shrink-0"></i>
+                <span>發送</span>
               </button>
             </div>
           </form>
@@ -2207,10 +2322,12 @@
       async submitNotifyReviewer(rowId) {
         const item = StateStore.state.taxProgress.find(p => Number(p._rowId) === Number(rowId));
         const sel = document.getElementById('notify-reviewer-select');
+        const msgEl = document.getElementById('notify-reviewer-msg');
         if (!item || !sel) return;
 
         const targetLineId = sel.value;
         const targetName = sel.options[sel.selectedIndex]?.getAttribute('data-name') || '覆核同仁';
+        const messageText = msgEl ? msgEl.value.trim() : '';
         const sheetName = item._sheetName || StateStore.state.taxSheetName || '營業稅進度表';
         ModalManager.close();
         Toast.show(`正在私訊通知「${targetName}」進行覆核...`, 'info');
@@ -2220,7 +2337,8 @@
             rowId: rowId,
             rowData: item,
             targetLineId: targetLineId,
-            targetName: targetName
+            targetName: targetName,
+            messageText: messageText
           });
           Toast.show(res.message || `已通知「${targetName}」`, 'success');
         } catch (err) {
